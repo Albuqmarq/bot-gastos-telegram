@@ -1,10 +1,18 @@
 # Bot de gastos no Telegram
 
-Eu queria anotar gastos sem abrir planilha toda vez. Com este bot, basta mandar uma mensagem em um grupo do Telegram, do jeito que a gente fala, e o gasto vai parar em uma planilha do Google.
+Automação que transforma mensagens comuns de um grupo do Telegram em um controle de gastos organizado no Google Sheets.
 
-O projeto usa n8n para montar o fluxo, Gemini para entender o texto e Google Sheets para guardar os dados.
+## O problema
 
-## Exemplo
+Anotar gastos em planilha é chato. É preciso abrir o arquivo, achar a linha, preencher cada coluna e lembrar de fazer isso toda vez. Na prática, muita gente começa e desiste em poucos dias.
+
+Mandar uma mensagem é bem mais fácil. O problema é que cada um escreve de um jeito: "50 conto no açougue", "paguei o aluguel, 1.200", "ontem gastei 150 de gasolina". Tratar tudo isso com regras fixas daria muito trabalho e quebraria fácil.
+
+## A solução
+
+A pessoa escreve o gasto no grupo, do jeito que fala. O bot entende a mensagem, separa quem gastou, com o quê, quanto, quando e em qual categoria, grava na planilha e confirma no grupo.
+
+### Exemplo
 
 Mensagem no grupo:
 
@@ -20,11 +28,17 @@ Quando a mensagem não tem nome, como em "almoço 60", o gasto fica no nome conf
 
 Cada gasto vira uma linha com data, pessoa, descrição, local, categoria, valor e a mensagem original.
 
-## A ideia
+## Tecnologias
 
-O difícil não é gravar na planilha, é entender a mensagem. As pessoas escrevem "50 conto no açougue", "paguei o aluguel, 1.200" ou "ontem gastei 150 de gasolina". Fazer isso com regras fixas daria muito trabalho e quebraria fácil.
-
-Por isso o texto vai para o Gemini, que devolve os dados sempre no mesmo formato. O resto do fluxo é comum: filtrar, separar, gravar e responder.
+| Tecnologia | Uso no projeto |
+|---|---|
+| n8n | Monta e executa o fluxo da automação |
+| Gemini | Entende o texto e devolve os dados em um formato fixo |
+| Telegram Bot API | Recebe as mensagens e envia as respostas |
+| Google Sheets API | Guarda os gastos |
+| Node.js | Prepara o n8n e busca as mensagens no Telegram |
+| Python | Mede o acerto da extração |
+| Docker | Deixa o projeto fácil de rodar em qualquer computador |
 
 ## Como funciona
 
@@ -43,6 +57,48 @@ flowchart LR
 4. Cada gasto vira uma linha na planilha e o bot responde no grupo.
 
 São três workflows. "Bot de gastos no Telegram" é o principal. "Extrair gastos" conversa com o Gemini. "Avaliar extração" serve para os testes e usa a mesma extração do bot, então o teste mede o que roda de verdade.
+
+## Desafios e decisões
+
+**Telegram em vez de WhatsApp.** O WhatsApp exigiria uma biblioteca não oficial, com risco de bloqueio do número. O Telegram tem API própria para bots.
+
+**Endereço público.** O gatilho de Telegram do n8n precisa de um endereço na internet. Usei um túnel temporário no começo, mas ele chegou a levar 15 minutos para funcionar. Troquei por um script que pergunta ao Telegram se há mensagem nova. Ficou mais simples e o computador não fica exposto.
+
+**Mensagens ao mesmo tempo.** Em um teste com quatro mensagens juntas, três se perderam porque disputaram o mesmo registro no banco. Agora elas entram em fila.
+
+**Falhas.** Se o Gemini ou a planilha falhar, o bot avisa no grupo, para o gasto não sumir sem ninguém perceber.
+
+## Resultados
+
+O arquivo `avaliacao/mensagens.json` tem 36 mensagens com a resposta esperada: 24 com gasto e 12 sem. Coloquei alguns casos difíceis, como data relativa, compra parcelada, valor por extenso e uma mensagem que tenta enganar o modelo.
+
+Com o bot ligado, rode:
+
+```
+python avaliacao/avaliar.py
+```
+
+Em 22/12/2026, com o gemini-3.5-flash-lite, as 36 saíram corretas. É um conjunto pequeno e parte dele se parece com os exemplos que estão no prompt, então o resultado mostra que as regras funcionam, mas não garante o mesmo acerto com qualquer mensagem.
+
+## Segurança
+
+As chaves ficam no `.env` e na pasta `segredos`, que estão no `.gitignore`. Os workflows deste repositório não têm token, ID de grupo nem ID de planilha, porque leem tudo do `.env`.
+
+O painel do n8n só abre no próprio computador, e a entrada de mensagens exige uma senha sorteada a cada início.
+
+No plano gratuito, o Google pode usar o texto enviado ao Gemini para melhorar seus produtos. Vale pensar nisso antes de mandar informação sensível.
+
+## O que pratiquei
+
+Automação com n8n, integração entre APIs, extração de dados de texto livre com modelo de linguagem, tratamento de erros, testes de qualidade da extração e cuidado com chaves e dados sensíveis.
+
+## Limitações
+
+O bot não lê áudio nem foto de comprovante. Editar ou apagar uma mensagem não muda a planilha. Ele só funciona com o computador ligado, e o Telegram guarda por até 24 horas o que foi enviado enquanto estava desligado.
+
+## Próximos passos
+
+Ler foto de comprovante e criar um comando `/resumo`, que responde com o total do mês por categoria.
 
 ## Como rodar
 
@@ -83,37 +139,3 @@ docker compose logs -f n8n
 Quando aparecer "Bot no ar", mande `/id` no grupo. Coloque o número da resposta em `GRUPO_ID` e rode `docker compose up -d` de novo.
 
 O painel do n8n fica em http://localhost:5678. Para desligar, use `docker compose stop`.
-
-## Testes
-
-O arquivo `avaliacao/mensagens.json` tem 36 mensagens com a resposta esperada: 24 com gasto e 12 sem. Coloquei alguns casos difíceis, como data relativa, compra parcelada, valor por extenso e uma mensagem que tenta enganar o modelo.
-
-Com o bot ligado, rode:
-
-```
-python avaliacao/avaliar.py
-```
-
-Em 22/12/2026, com o gemini-3.5-flash-lite, as 36 saíram corretas. É um conjunto pequeno e parte dele se parece com os exemplos que estão no prompt, então o resultado mostra que as regras funcionam, mas não garante o mesmo acerto com qualquer mensagem.
-
-## Problemas que apareceram
-
-**Telegram em vez de WhatsApp.** O WhatsApp exigiria uma biblioteca não oficial, com risco de bloqueio do número. O Telegram tem API própria para bots.
-
-**Endereço público.** O gatilho de Telegram do n8n precisa de um endereço na internet. Usei um túnel temporário no começo, mas ele chegou a levar 15 minutos para funcionar. Troquei por um script que pergunta ao Telegram se há mensagem nova. Ficou mais simples e o computador não fica exposto.
-
-**Mensagens ao mesmo tempo.** Em um teste com quatro mensagens juntas, três se perderam porque disputaram o mesmo registro no banco. Agora elas entram em fila.
-
-**Falhas.** Se o Gemini ou a planilha falhar, o bot avisa no grupo, para o gasto não sumir sem ninguém perceber.
-
-## Segurança
-
-As chaves ficam no `.env` e na pasta `segredos`, que estão no `.gitignore`. Os workflows deste repositório não têm token, ID de grupo nem ID de planilha, porque leem tudo do `.env`.
-
-O painel do n8n só abre no próprio computador, e a entrada de mensagens exige uma senha sorteada a cada início.
-
-No plano gratuito, o Google pode usar o texto enviado ao Gemini para melhorar seus produtos. Vale pensar nisso antes de mandar informação sensível.
-
-## Limitações
-
-O bot não lê áudio nem foto de comprovante. Editar ou apagar uma mensagem não muda a planilha. Ele só funciona com o computador ligado, e o Telegram guarda por até 24 horas o que foi enviado enquanto estava desligado.

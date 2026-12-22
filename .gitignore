@@ -1,0 +1,13 @@
+# chaves e IDs
+.env
+.env.*
+!.env.example
+segredos/*
+!segredos/LEIA-ME.txt
+*.pem
+*.key
+
+# gerados
+avaliacao/resultado.json
+__pycache__/
+*.log

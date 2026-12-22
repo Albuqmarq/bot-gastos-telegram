@@ -1,0 +1,24 @@
+services:
+  n8n:
+    image: n8nio/n8n:3.6.8
+    entrypoint: ["tini", "--", "node", "/projeto/n8n/iniciar.mjs"]
+    ports:
+      # só este computador acessa o painel
+      - "127.0.0.1:5678:5678"
+    env_file: .env
+    environment:
+      GENERIC_TIMEZONE: America/Sao_Paulo
+      TZ: America/Sao_Paulo
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # uma mensagem por vez, para duas seguidas não disputarem o banco
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: "1"
+      # deixa o workflow ler GRUPO_ID e PLANILHA_ID do .env
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/projeto/n8n:ro
+      - ./segredos:/projeto/segredos:ro
+
+volumes:
+  n8n_data:

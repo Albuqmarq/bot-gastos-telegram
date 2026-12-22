@@ -1,0 +1,593 @@
+{
+  "id": "botGastosTelegram",
+  "name": "Bot de gastos no Telegram",
+  "description": "Fluxo principal do bot.",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "no-mensagemnotelegram",
+      "name": "Mensagem no Telegram",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "mensagem-telegram",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "credEntrada",
+          "name": "Entrada do bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ !$env.GRUPO_ID && /^\\/id(@\\w+)?$/.test(($json.body.message.text ?? $json.body.message.caption ?? '').trim()) }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pediu o ID"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ !!$env.GRUPO_ID && String($json.body.message.chat.id) === String($env.GRUPO_ID).trim() }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "c2",
+                    "leftValue": "={{ ($json.body.message.text ?? $json.body.message.caption ?? '').trim() }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "c3",
+                    "leftValue": "={{ ($json.body.message.text ?? $json.body.message.caption ?? '').startsWith('/') }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "mensagem do grupo"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "no-separarmensagens",
+      "name": "Separar mensagens",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Mensagem no Telegram').first().json.body.message.chat.id }}",
+        "text": "=O ID deste grupo é <code>{{ $json.body.message.chat.id }}</code>\nColoque esse número em GRUPO_ID no arquivo .env e rode: docker compose up -d",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "reply_to_message_id": "={{ $('Mensagem no Telegram').first().json.body.message.message_id }}"
+        }
+      },
+      "id": "no-responderid",
+      "name": "Responder ID",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        500,
+        -180
+      ],
+      "webhookId": "enviar-responder",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "credTelegram",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "logic": "removeItemsWithAlreadySeenKeyValues",
+        "dedupeValue": "={{ $json.body.message.chat.id }}_{{ $json.body.message.message_id }}",
+        "options": {}
+      },
+      "id": "no-ignorarrepetidas",
+      "name": "Ignorar repetidas",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        500,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "extrairGastos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "mensagem": "={{ ($json.body.message.text ?? $json.body.message.caption ?? '') }}",
+            "data": "={{ DateTime.fromSeconds($json.body.message.date).setZone('America/Sao_Paulo').setLocale('pt-BR').toFormat('yyyy-MM-dd (cccc)') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "mensagem",
+              "displayName": "mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "no-extrairgastos",
+      "name": "Extrair gastos",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        740,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.gastos.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "no-temgasto",
+      "name": "Tem gasto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "gastos",
+        "options": {}
+      },
+      "id": "no-umitemporgasto",
+      "name": "Um item por gasto",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.PLANILHA_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Gastos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Data": "={{ $json.data }}",
+            "Quem": "={{ $json.quem.trim() || $env.MEU_NOME || $('Mensagem no Telegram').first().json.body.message.from.first_name }}",
+            "O que": "={{ $json.o_que }}",
+            "Onde": "={{ $json.onde }}",
+            "Categoria": "={{ $json.categoria }}",
+            "Valor": "={{ $json.valor }}",
+            "Mensagem original": "={{ \"'\" + ($('Mensagem no Telegram').first().json.body.message.text ?? $('Mensagem no Telegram').first().json.body.message.caption) }}",
+            "ID da mensagem": "={{ $('Mensagem no Telegram').first().json.body.message.message_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quem",
+              "displayName": "Quem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "O que",
+              "displayName": "O que",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Onde",
+              "displayName": "Onde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Categoria",
+              "displayName": "Categoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Valor",
+              "displayName": "Valor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Mensagem original",
+              "displayName": "Mensagem original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ID da mensagem",
+              "displayName": "ID da mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "useAppend": true
+        }
+      },
+      "id": "no-salvarnaplanilha",
+      "name": "Salvar na planilha",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1460,
+        -20
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "googleApi": {
+          "id": "credGoogleSheets",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Mensagem no Telegram').first().json.body.message.chat.id }}",
+        "text": "={{ (() => { const t = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); return 'Anotado ✅\\n' + $('Um item por gasto').all().map(i => `${t(i.json.quem.trim() || $env.MEU_NOME || $('Mensagem no Telegram').first().json.body.message.from.first_name)}: ${t(i.json.o_que)}, ${Number(i.json.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} (${t(i.json.categoria)})`).join('\\n'); })() }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "reply_to_message_id": "={{ $('Mensagem no Telegram').first().json.body.message.message_id }}"
+        }
+      },
+      "id": "no-confirmarnogrupo",
+      "name": "Confirmar no grupo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1700,
+        -100
+      ],
+      "webhookId": "enviar-confirmar",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "credTelegram",
+          "name": "Telegram"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Mensagem no Telegram').first().json.body.message.chat.id }}",
+        "text": "Não consegui registrar essa mensagem agora. Se for um gasto, mande de novo daqui a pouco.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "reply_to_message_id": "={{ $('Mensagem no Telegram').first().json.body.message.message_id }}"
+        }
+      },
+      "id": "no-avisarquefalhou",
+      "name": "Avisar que falhou",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1460,
+        220
+      ],
+      "webhookId": "enviar-avisar",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "credTelegram",
+          "name": "Telegram"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## Bot de gastos\nLê as mensagens de um grupo do Telegram, usa o Gemini para achar os gastos e salva na planilha.\n\nO ID do grupo e o da planilha ficam no arquivo `.env`.",
+        "width": 460,
+        "height": 200
+      },
+      "id": "no-nota1",
+      "name": "Nota 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "A chamada ao Gemini fica no workflow **Extrair gastos**. O script de avaliação usa o mesmo workflow, então o teste mede exatamente o que o bot faz.",
+        "width": 460,
+        "height": 180
+      },
+      "id": "no-nota2",
+      "name": "Nota 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        700,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Mensagem no Telegram": {
+      "main": [
+        [
+          {
+            "node": "Separar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Responder ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignorar repetidas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignorar repetidas": {
+      "main": [
+        [
+          {
+            "node": "Extrair gastos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair gastos": {
+      "main": [
+        [
+          {
+            "node": "Tem gasto?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar que falhou",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem gasto?": {
+      "main": [
+        [
+          {
+            "node": "Um item por gasto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um item por gasto": {
+      "main": [
+        [
+          {
+            "node": "Salvar na planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar na planilha": {
+      "main": [
+        [
+          {
+            "node": "Confirmar no grupo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar que falhou",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}
